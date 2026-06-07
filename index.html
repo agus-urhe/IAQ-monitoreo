@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="theme-color" content="#0a0f1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="IAQ Monitor">
+<meta name="description" content="Monitor de calidad del aire para prevención de crisis asmáticas">
+<link rel="manifest" id="manifestPlaceholder">
+<title>IAQ Monitor</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:        #0a0f1e;
+  --bg2:       #111827;
+  --bg3:       #1a2235;
+  --border:    rgba(255,255,255,0.07);
+  --border2:   rgba(255,255,255,0.13);
+  --text:      #f0f4ff;
+  --text2:     #8892aa;
+  --text3:     #4a5568;
+  --green:     #00e5a0;
+  --green-bg:  rgba(0,229,160,0.10);
+  --yellow:    #f5c542;
+  --yellow-bg: rgba(245,197,66,0.10);
+  --red:       #ff5370;
+  --red-bg:    rgba(255,83,112,0.10);
+  --blue:      #4fc3f7;
+  --accent:    #00e5a0;
+  --mono:      'Space Mono', monospace;
+  --sans:      'DM Sans', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  font-family: var(--sans);
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100dvh;
+  max-width: 430px;
+  margin: 0 auto;
+  overflow-x: hidden;
+}
+
+/* ── NOISE TEXTURE overlay ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.03'/%3E%3C/svg%3E");
+  pointer-events: none; z-index: 0;
+}
+
+/* ── HEADER ── */
+.header {
+  position: sticky; top: 0; z-index: 100;
+  background: rgba(10,15,30,0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 14px 20px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.logo {
+  font-family: var(--mono);
+  font-size: 13px; font-weight: 700;
+  letter-spacing: .12em;
+  color: var(--accent);
+}
+.logo span { color: var(--text2); font-weight: 400; }
+.bt-pill {
+  display: flex; align-items: center; gap: 7px;
+  padding: 7px 14px;
+  background: var(--bg3);
+  border: 1px solid var(--border2);
+  border-radius: 100px;
+  cursor: pointer;
+  font-family: var(--sans); font-size: 13px; font-weight: 500;
+  color: var(--text2);
+  transition: all .2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.bt-pill:active { transform: scale(0.96); }
+.bt-pill.on { border-color: var(--green); color: var(--green); background: var(--green-bg); }
+.bt-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text3); transition: background .3s; }
+.bt-pill.on .bt-dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+
+/* ── STATUS ── */
+.status-line {
+  padding: 8px 20px;
+  font-size: 11px; font-family: var(--mono);
+  color: var(--text3);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  min-height: 30px; display: flex; align-items: center;
+}
+
+/* ── ALERT BANNER ── */
+.alert-banner {
+  margin: 12px 16px 0;
+  background: var(--red-bg);
+  border: 1px solid rgba(255,83,112,0.3);
+  border-radius: 12px;
+  padding: 10px 14px;
+  display: none; align-items: flex-start; gap: 10px;
+  animation: pulse-border 2s infinite;
+}
+.alert-banner.show { display: flex; }
+@keyframes pulse-border {
+  0%,100% { border-color: rgba(255,83,112,0.3); }
+  50%      { border-color: rgba(255,83,112,0.7); }
+}
+.alert-icon { font-size: 18px; line-height: 1; margin-top: 1px; }
+.alert-txt { font-size: 12px; color: var(--red); font-weight: 500; line-height: 1.5; }
+.alert-title { font-size: 13px; font-weight: 700; }
+
+/* ── GRID ── */
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 14px 16px 6px;
+  position: relative; z-index: 1;
+}
+.card {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 14px 10px;
+  position: relative; overflow: hidden;
+  transition: border-color .3s;
+}
+.card.warn { border-color: rgba(245,197,66,0.35); }
+.card.alert { border-color: rgba(255,83,112,0.4); animation: card-pulse 2s infinite; }
+@keyframes card-pulse {
+  0%,100% { border-color: rgba(255,83,112,0.4); }
+  50%      { border-color: rgba(255,83,112,0.75); }
+}
+.card-glow {
+  position: absolute; top: -20px; right: -20px;
+  width: 70px; height: 70px; border-radius: 50%;
+  background: var(--green);
+  opacity: 0.06; filter: blur(20px);
+  transition: background .3s, opacity .3s;
+}
+.card.warn .card-glow  { background: var(--yellow); opacity: 0.1; }
+.card.alert .card-glow { background: var(--red);    opacity: 0.12; }
+.card-label {
+  font-size: 10px; font-weight: 500;
+  letter-spacing: .1em; text-transform: uppercase;
+  color: var(--text3); margin-bottom: 6px;
+}
+.card-val {
+  font-family: var(--mono); font-size: 28px; font-weight: 700;
+  color: var(--text); line-height: 1;
+  transition: color .3s;
+}
+.card.warn .card-val  { color: var(--yellow); }
+.card.alert .card-val { color: var(--red); }
+.card-unit { font-size: 11px; color: var(--text3); margin-top: 3px; }
+.card-badge {
+  display: inline-block; margin-top: 6px;
+  font-size: 10px; font-weight: 700; letter-spacing: .06em;
+  padding: 2px 8px; border-radius: 100px;
+  background: var(--green-bg); color: var(--green);
+  transition: all .3s;
+}
+.card.warn  .card-badge { background: var(--yellow-bg); color: var(--yellow); }
+.card.alert .card-badge { background: var(--red-bg);    color: var(--red); }
+.card-sparkline { margin-top: 8px; height: 28px; }
+.card-sparkline canvas { width: 100%; height: 28px; display: block; }
+
+/* ── CHART SECTION ── */
+.section { padding: 6px 16px 0; position: relative; z-index: 1; }
+.section-label {
+  font-size: 10px; letter-spacing: .1em; text-transform: uppercase;
+  color: var(--text3); font-weight: 500; margin-bottom: 10px;
+}
+.tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+.tab {
+  padding: 5px 12px; border-radius: 100px;
+  font-size: 12px; font-weight: 500; cursor: pointer;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--text2); font-family: var(--sans);
+  transition: all .15s; -webkit-tap-highlight-color: transparent;
+}
+.tab.active { background: var(--accent); color: #0a0f1e; border-color: transparent; }
+.tab:active { transform: scale(0.95); }
+.chart-wrap {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 16px; padding: 14px;
+}
+.chart-wrap canvas { width: 100% !important; }
+.threshold-labels {
+  display: flex; gap: 12px; margin-top: 8px;
+  font-size: 10px; font-family: var(--mono); color: var(--text3);
+}
+.thr-item { display: flex; align-items: center; gap: 4px; }
+.thr-dot { width: 6px; height: 6px; border-radius: 50%; }
+
+/* ── LOG ── */
+.log-wrap {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 16px; overflow: hidden; margin-top: 0;
+}
+.log-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex; justify-content: space-between; align-items: center;
+}
+.log-head-title { font-size: 11px; font-weight: 500; color: var(--text2); letter-spacing: .05em; }
+.log-clear { font-size: 11px; color: var(--text3); background: none; border: none; cursor: pointer; font-family: var(--sans); }
+.log-body { max-height: 110px; overflow-y: auto; padding: 8px 14px; }
+.log-body::-webkit-scrollbar { width: 3px; }
+.log-body::-webkit-scrollbar-track { background: transparent; }
+.log-body::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+.log-row {
+  font-size: 10px; font-family: var(--mono);
+  color: var(--text3); padding: 3px 0;
+  border-bottom: 1px solid var(--border);
+}
+.log-row:last-child { border-bottom: none; }
+.log-row .ts { color: var(--accent); margin-right: 6px; }
+
+/* ── BOTTOM ACTIONS ── */
+.actions { display: flex; gap: 8px; padding: 8px 16px 16px; }
+.action-btn {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 11px 8px;
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 12px; cursor: pointer;
+  font-size: 12px; font-weight: 500; color: var(--text2);
+  font-family: var(--sans);
+  transition: all .15s; -webkit-tap-highlight-color: transparent;
+}
+.action-btn:active { transform: scale(0.97); background: var(--bg3); }
+.action-btn.primary { background: var(--green-bg); border-color: rgba(0,229,160,0.25); color: var(--green); }
+
+/* ── INSTALL TOAST ── */
+.install-toast {
+  position: fixed; bottom: 20px; left: 16px; right: 16px; max-width: 398px; margin: 0 auto;
+  background: var(--bg3); border: 1px solid var(--border2);
+  border-radius: 14px; padding: 12px 16px;
+  display: none; align-items: center; justify-content: space-between; gap: 12px;
+  z-index: 999; box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+}
+.install-toast.show { display: flex; animation: slide-up .3s ease; }
+@keyframes slide-up { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.install-txt { font-size: 13px; color: var(--text); flex: 1; }
+.install-txt small { display: block; font-size: 11px; color: var(--text2); margin-top: 2px; }
+.install-btn {
+  background: var(--accent); color: #0a0f1e;
+  font-weight: 700; font-size: 12px;
+  padding: 7px 14px; border-radius: 8px;
+  border: none; cursor: pointer; font-family: var(--sans);
+  white-space: nowrap;
+}
+.install-close { font-size: 18px; color: var(--text3); cursor: pointer; background: none; border: none; padding: 0 4px; }
+
+/* ── SPACER ── */
+.spacer { height: 16px; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="logo">IAQ<span>/monitor</span></div>
+  <button class="bt-pill" id="btBtn" onclick="toggleBT()">
+    <span class="bt-dot" id="btDot"></span>
+    <span id="btLabel">Conectar BT</span>
+  </button>
+</div>
+
+<div class="status-line" id="statusLine">// esperando conexión Bluetooth...</div>
+
+<div class="alert-banner" id="alertBanner">
+  <div class="alert-icon">⚠</div>
+  <div class="alert-txt">
+    <div class="alert-title">Condición de alerta</div>
+    <div id="alertDetail">Variables fuera de rango seguro</div>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="card" id="cPM">
+    <div class="card-glow"></div>
+    <div class="card-label">PM 2.5</div>
+    <div class="card-val" id="vPM">—</div>
+    <div class="card-unit">µg/m³</div>
+    <div class="card-badge" id="bPM">—</div>
+    <div class="card-sparkline"><canvas id="sPM"></canvas></div>
+  </div>
+  <div class="card" id="cCO">
+    <div class="card-glow"></div>
+    <div class="card-label">CO₂</div>
+    <div class="card-val" id="vCO">—</div>
+    <div class="card-unit">ppm</div>
+    <div class="card-badge" id="bCO">—</div>
+    <div class="card-sparkline"><canvas id="sCO"></canvas></div>
+  </div>
+  <div class="card" id="cT">
+    <div class="card-glow"></div>
+    <div class="card-label">Temperatura</div>
+    <div class="card-val" id="vT">—</div>
+    <div class="card-unit">°C</div>
+    <div class="card-badge" id="bT">—</div>
+    <div class="card-sparkline"><canvas id="sT"></canvas></div>
+  </div>
+  <div class="card" id="cH">
+    <div class="card-glow"></div>
+    <div class="card-label">Humedad</div>
+    <div class="card-val" id="vH">—</div>
+    <div class="card-unit">%RH</div>
+    <div class="card-badge" id="bH">—</div>
+    <div class="card-sparkline"><canvas id="sH"></canvas></div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-label">Historial · últimas 40 lecturas</div>
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab(0,this)">PM2.5</button>
+    <button class="tab" onclick="switchTab(1,this)">CO₂</button>
+    <button class="tab" onclick="switchTab(2,this)">Temp</button>
+    <button class="tab" onclick="switchTab(3,this)">Hum</button>
+  </div>
+  <div class="chart-wrap">
+    <canvas id="mainChart" height="130"></canvas>
+    <div class="threshold-labels" id="thrLabels"></div>
+  </div>
+</div>
+
+<div class="section" style="padding-top:14px">
+  <div class="section-label">Log serial</div>
+  <div class="log-wrap">
+    <div class="log-head">
+      <span class="log-head-title">UART · 9600 baud · CSV</span>
+      <button class="log-clear" onclick="clearLog()">limpiar</button>
+    </div>
+    <div class="log-body" id="logBody"></div>
+  </div>
+</div>
+
+<div class="actions" style="padding-top:14px">
+  <button class="action-btn primary" onclick="exportCSV()">⬇ Exportar CSV</button>
+  <button class="action-btn" onclick="startDemo()">▶ Demo</button>
+  <button class="action-btn" id="notifBtn" onclick="requestNotif()">🔔 Alertas</button>
+</div>
+
+<div class="spacer"></div>
+
+<div class="install-toast" id="installToast">
+  <div class="install-txt">
+    Instalar como app
+    <small>Funciona sin internet · acceso directo</small>
+  </div>
+  <button class="install-btn" id="installBtn" onclick="doInstall()">Instalar</button>
+  <button class="install-close" onclick="closeToast()">×</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script>
+'use strict';
+
+// ── CONFIG UMBRALES ────────────────────────────────────────────────────────
+const THR = {
+  pm:  { warn:12,  alert:35   },
+  co2: { warn:800, alert:1200 },
+  t:   { warn:24,  alert:28,  low:16 },
+  h:   { warn:60,  alert:70,  low:30 }
+};
+
+// ── STATE ──────────────────────────────────────────────────────────────────
+const MAX = 40;
+const hist = { pm:[], co2:[], t:[], h:[], ts:[] };
+let currentTab = 0;
+let btDevice = null, btChar = null, rxBuf = '';
+let mainChart = null;
+let sparkCharts = {};
+let demoTimer = null;
+let audioCtx = null;
+let notifGranted = false;
+let installPrompt = null;
+let alertCooldown = false;
+
+// ── PWA MANIFEST inline ────────────────────────────────────────────────────
+const manifest = {
+  name: "IAQ Monitor",
+  short_name: "IAQ",
+  description: "Monitor de calidad del aire — prevención de asma",
+  start_url: "./",
+  display: "standalone",
+  background_color: "#0a0f1e",
+  theme_color: "#0a0f1e",
+  orientation: "portrait",
+  icons: [
+    { src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%230a0f1e'/%3E%3Ctext x='96' y='130' text-anchor='middle' font-size='100' fill='%2300e5a0'%3E⬡%3C/text%3E%3C/svg%3E", sizes:"192x192", type:"image/svg+xml" },
+    { src: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='100' fill='%230a0f1e'/%3E%3Ctext x='256' y='340' text-anchor='middle' font-size='260' fill='%2300e5a0'%3E⬡%3C/text%3E%3C/svg%3E", sizes:"512x512", type:"image/svg+xml" }
+  ]
+};
+const mBlob = new Blob([JSON.stringify(manifest)], {type:'application/json'});
+document.getElementById('manifestPlaceholder').href = URL.createObjectURL(mBlob);
+
+// ── SERVICE WORKER inline (para offline + installable) ─────────────────────
+const swCode = `
+const CACHE = 'iaq-v1';
+self.addEventListener('install', e => {
+  e.waitUntil(
+    caches.open(CACHE).then(c => c.addAll(['./']))
+  );
+  self.skipWaiting();
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(keys =>
+    Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))
+  ));
+  self.clients.claim();
+});
+self.addEventListener('fetch', e => {
+  e.respondWith(
+    caches.match(e.request).then(r => r || fetch(e.request).catch(() =>
+      caches.match('./').then(r2 => r2)
+    ))
+  );
+});
+self.addEventListener('push', e => {
+  const d = e.data ? e.data.json() : {};
+  self.registration.showNotification(d.title||'IAQ Alerta', {
+    body: d.body||'Condición fuera de rango',
+    icon: './icon.svg',
+    badge: './icon.svg',
+    vibrate: [200,100,200],
+    tag: 'iaq-alert',
+    renotify: true
+  });
+});
+`;
+if ('serviceWorker' in navigator) {
+  const swBlob = new Blob([swCode], {type:'application/javascript'});
+  const swURL = URL.createObjectURL(swBlob);
+  navigator.serviceWorker.register(swURL).catch(()=>{});
+}
+
+// ── INSTALL PROMPT ─────────────────────────────────────────────────────────
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  installPrompt = e;
+  document.getElementById('installToast').classList.add('show');
+});
+window.addEventListener('appinstalled', () => closeToast());
+
+function doInstall() {
+  if (installPrompt) { installPrompt.prompt(); installPrompt = null; closeToast(); }
+}
+function closeToast() {
+  document.getElementById('installToast').classList.remove('show');
+}
+
+// ── NOTIFICACIONES ─────────────────────────────────────────────────────────
+async function requestNotif() {
+  if (!('Notification' in window)) {
+    setStatus('// notificaciones no soportadas en este navegador');
+    return;
+  }
+  const p = await Notification.requestPermission();
+  notifGranted = p === 'granted';
+  const btn = document.getElementById('notifBtn');
+  btn.textContent = notifGranted ? '🔔 Activas' : '🔕 Denegadas';
+  if (notifGranted) btn.style.color = 'var(--green)';
+  setStatus(notifGranted
+    ? '// notificaciones activadas — recibirás alertas aunque la app esté en segundo plano'
+    : '// permiso de notificación denegado');
+}
+
+function sendNotif(title, body) {
+  if (!notifGranted || alertCooldown) return;
+  alertCooldown = true;
+  setTimeout(() => alertCooldown = false, 30000); // máx 1 por 30 s
+  try {
+    if (navigator.serviceWorker.controller) {
+      navigator.serviceWorker.ready.then(reg => {
+        reg.showNotification(title, {
+          body, icon: './icon.svg',
+          vibrate: [200,100,200,100,200],
+          tag: 'iaq-alert', renotify: true,
+          badge: './icon.svg'
+        });
+      });
+    } else {
+      new Notification(title, { body, icon: './icon.svg' });
+    }
+  } catch(e) {}
+}
+
+// ── AUDIO ALERT ────────────────────────────────────────────────────────────
+function playBeep(freq=880, dur=0.3) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.type = 'sine'; osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    osc.start(); osc.stop(audioCtx.currentTime + dur);
+  } catch(e) {}
+}
+
+// ── STATUS LEVEL ───────────────────────────────────────────────────────────
+function getLevel(key, val) {
+  const t = THR[key];
+  if (key==='t') {
+    if (val > t.alert || val < t.low) return 'alert';
+    if (val > t.warn || val < 14)     return 'warn';
+    return 'ok';
+  }
+  if (key==='h') {
+    if (val > t.alert || val < t.low) return 'alert';
+    if (val > t.warn || val < 40)     return 'warn';
+    return 'ok';
+  }
+  if (val >= t.alert) return 'alert';
+  if (val >= t.warn)  return 'warn';
+  return 'ok';
+}
+const LABEL = { ok:'Normal', warn:'Advertencia', alert:'Alerta' };
+
+// ── UPDATE UI ──────────────────────────────────────────────────────────────
+function updateCards(pm, co2, t, h) {
+  const vals  = { pm, co2, t, h };
+  const ids   = { pm:'PM', co2:'CO', t:'T', h:'H' };
+  let alertMsgs = [];
+
+  Object.entries(vals).forEach(([k, v]) => {
+    const lv = getLevel(k, v);
+    const id = ids[k];
+    document.getElementById('v'+id).textContent = v;
+    document.getElementById('b'+id).textContent = LABEL[lv];
+    const card = document.getElementById('c'+id);
+    card.className = 'card' + (lv !== 'ok' ? ' '+lv : '');
+    if (lv === 'alert') alertMsgs.push(k.toUpperCase());
+  });
+
+  const banner = document.getElementById('alertBanner');
+  if (alertMsgs.length) {
+    banner.classList.add('show');
+    document.getElementById('alertDetail').textContent =
+      alertMsgs.join(', ') + ' — valores fuera de rango seguro';
+    playBeep(alertMsgs.includes('PM') ? 1046 : 880);
+    sendNotif('⚠ IAQ Alerta', alertMsgs.join(', ') + ' fuera de rango. Ventila el espacio.');
+  } else if (vals.pm >= THR.pm.warn || vals.co2 >= THR.co2.warn) {
+    banner.classList.add('show');
+    document.getElementById('alertDetail').textContent = 'Valores en zona de advertencia — monitorea de cerca';
+  } else {
+    banner.classList.remove('show');
+  }
+}
+
+// ── HISTORY & SPARKLINES ───────────────────────────────────────────────────
+function pushHist(pm, co2, t, h) {
+  const now = new Date();
+  const ts = now.toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  hist.pm.push(pm); hist.co2.push(co2);
+  hist.t.push(t);   hist.h.push(h); hist.ts.push(ts);
+  if (hist.pm.length > MAX) {
+    ['pm','co2','t','h','ts'].forEach(k => hist[k].shift());
+  }
+  updateMainChart();
+  updateSparklines();
+}
+
+function sparkColor(key, data) {
+  const last = data[data.length-1];
+  if (!last) return '#4a5568';
+  const lv = getLevel(key, last);
+  return lv==='alert'?'#ff5370':lv==='warn'?'#f5c542':'#00e5a0';
+}
+
+function updateSparklines() {
+  const map = { pm:'sPM', co2:'sCO', t:'sT', h:'sH' };
+  Object.entries(map).forEach(([key, canvasId]) => {
+    const canvas = document.getElementById(canvasId);
+    const d = hist[key];
+    if (!d.length) return;
+    const color = sparkColor(key, d);
+    if (!sparkCharts[key]) {
+      sparkCharts[key] = new Chart(canvas, {
+        type: 'line',
+        data: { labels: d.map((_,i)=>i), datasets:[{
+          data: d, borderColor: color,
+          backgroundColor: color+'22',
+          fill: true, tension: 0.4,
+          pointRadius: 0, borderWidth: 1.5
+        }]},
+        options: {
+          responsive:false, animation:false,
+          plugins:{legend:{display:false}},
+          scales:{ x:{display:false}, y:{display:false} }
+        }
+      });
+    } else {
+      const sc = sparkCharts[key];
+      sc.data.labels = d.map((_,i)=>i);
+      sc.data.datasets[0].data = d;
+      sc.data.datasets[0].borderColor = color;
+      sc.data.datasets[0].backgroundColor = color+'22';
+      sc.update('none');
+    }
+  });
+}
+
+// ── MAIN CHART ─────────────────────────────────────────────────────────────
+const TABS = ['pm','co2','t','h'];
+const TAB_LABELS = ['PM2.5 (µg/m³)','CO₂ (ppm)','Temperatura (°C)','Humedad (%RH)'];
+const TAB_COLORS = ['#00e5a0','#4fc3f7','#f5c542','#ce93d8'];
+const TAB_THR = [
+  [{v:12,c:'#f5c54266',l:'Advertencia'},{v:35,c:'#ff537066',l:'Alerta'}],
+  [{v:800,c:'#f5c54266',l:'800'},{v:1200,c:'#ff537066',l:'1200'}],
+  [{v:24,c:'#f5c54266',l:'24°'},{v:28,c:'#ff537066',l:'28°'}],
+  [{v:60,c:'#f5c54266',l:'60%'},{v:70,c:'#ff537066',l:'70%'}],
+];
+
+function initMainChart() {
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  mainChart = new Chart(ctx, {
+    type:'line',
+    data:{ labels:[], datasets:[{
+      data:[], borderColor: TAB_COLORS[0],
+      backgroundColor: TAB_COLORS[0]+'18',
+      fill:true, tension:0.35,
+      pointRadius:0, pointHoverRadius:4,
+      borderWidth:2
+    }]},
+    options:{
+      responsive:true, animation:{duration:200},
+      plugins:{
+        legend:{display:false},
+        annotation:{ annotations:{} }
+      },
+      scales:{
+        x:{
+          display:true,
+          ticks:{ color:'#4a5568', font:{size:9}, maxTicksLimit:6, maxRotation:0 },
+          grid:{ color:'rgba(255,255,255,0.04)' }
+        },
+        y:{
+          ticks:{ color:'#4a5568', font:{size:9}, maxTicksLimit:5 },
+          grid:{ color:'rgba(255,255,255,0.06)' }
+        }
+      }
+    }
+  });
+}
+
+function switchTab(idx, el) {
+  currentTab = idx;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  el.classList.add('active');
+  updateMainChart();
+}
+
+function updateMainChart() {
+  if (!mainChart) return;
+  const key = TABS[currentTab];
+  const d = hist[key];
+  const color = TAB_COLORS[currentTab];
+  mainChart.data.labels = hist.ts;
+  mainChart.data.datasets[0].data = d;
+  mainChart.data.datasets[0].borderColor = color;
+  mainChart.data.datasets[0].backgroundColor = color+'18';
+  mainChart.update('none');
+
+  // threshold labels
+  const thrDiv = document.getElementById('thrLabels');
+  thrDiv.innerHTML = TAB_THR[currentTab].map(t =>
+    `<div class="thr-item">
+       <div class="thr-dot" style="background:${t.c.replace('66','cc')}"></div>
+       <span>${t.l}</span>
+     </div>`
+  ).join('');
+}
+
+// ── PARSE CSV LINE ─────────────────────────────────────────────────────────
+function parseLine(raw) {
+  const m = raw.match(/PM2\.5:(\d+),CO2:(\d+),T:(\d+),H:(\d+)/);
+  if (!m) return null;
+  return { pm:+m[1], co2:+m[2], t:+m[3], h:+m[4] };
+}
+
+function processLine(line) {
+  const d = parseLine(line);
+  if (!d) return;
+  const ts = new Date().toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  addLog(ts, line.trim());
+  updateCards(d.pm, d.co2, d.t, d.h);
+  pushHist(d.pm, d.co2, d.t, d.h);
+  setStatus(`// último dato: ${ts} · PM2.5:${d.pm} CO2:${d.co2} T:${d.t} H:${d.h}`);
+}
+
+// ── LOG ────────────────────────────────────────────────────────────────────
+function addLog(ts, line) {
+  const lb = document.getElementById('logBody');
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  row.innerHTML = `<span class="ts">${ts}</span>${line}`;
+  lb.appendChild(row);
+  lb.scrollTop = lb.scrollHeight;
+  while (lb.children.length > 100) lb.removeChild(lb.firstChild);
+}
+function clearLog() { document.getElementById('logBody').innerHTML = ''; }
+
+// ── STATUS LINE ────────────────────────────────────────────────────────────
+function setStatus(msg) {
+  document.getElementById('statusLine').textContent = msg;
+}
+
+// ── BLUETOOTH ─────────────────────────────────────────────────────────────
+async function toggleBT() {
+  if (btDevice?.gatt?.connected) { disconnectBT(); return; }
+  if (!navigator.bluetooth) {
+    setStatus('// Web Bluetooth no disponible — usa Chrome en Android (no iOS Safari)');
+    return;
+  }
+  try {
+    setStatus('// buscando dispositivos Bluetooth...');
+    btDevice = await navigator.bluetooth.requestDevice({
+      filters: [{name:'HC-05'},{namePrefix:'HC-'},{namePrefix:'IAQ'}],
+      optionalServices: ['00001101-0000-1000-8000-00805f9b34fb']
+    });
+    setStatus('// conectando a ' + btDevice.name + '...');
+    const server = await btDevice.gatt.connect();
+    const svc = await server.getPrimaryService('00001101-0000-1000-8000-00805f9b34fb');
+    btChar = await svc.getCharacteristic('00001101-0000-1000-8000-00805f9b34fb');
+    await btChar.startNotifications();
+    btChar.addEventListener('characteristicvaluechanged', e => {
+      rxBuf += new TextDecoder().decode(e.target.value);
+      const lines = rxBuf.split('\n');
+      rxBuf = lines.pop();
+      lines.forEach(processLine);
+    });
+    btDevice.addEventListener('gattserverdisconnected', () => {
+      setConnected(false);
+      setStatus('// dispositivo desconectado');
+    });
+    setConnected(true);
+    setStatus('// conectado a ' + btDevice.name + ' — esperando datos...');
+    playBeep(1046, 0.15);
+  } catch(e) {
+    setStatus('// error: ' + e.message);
+    setConnected(false);
+  }
+}
+
+function disconnectBT() {
+  btDevice?.gatt?.disconnect();
+  setConnected(false);
+}
+
+function setConnected(on) {
+  const btn = document.getElementById('btBtn');
+  btn.className = 'bt-pill' + (on ? ' on' : '');
+  document.getElementById('btDot').className = 'bt-dot' + (on ? ' on' : '');
+  document.getElementById('btLabel').textContent = on ? 'Desconectar' : 'Conectar BT';
+}
+
+// ── EXPORT CSV ─────────────────────────────────────────────────────────────
+function exportCSV() {
+  if (!hist.pm.length) { alert('No hay datos aún. Conecta el sensor o usa Demo.'); return; }
+  let csv = 'Hora,PM2.5 (ug/m3),CO2 (ppm),Temperatura (C),Humedad (%RH)\n';
+  hist.ts.forEach((ts,i) =>
+    csv += `${ts},${hist.pm[i]},${hist.co2[i]},${hist.t[i]},${hist.h[i]}\n`
+  );
+  const a = Object.assign(document.createElement('a'), {
+    href: URL.createObjectURL(new Blob([csv],{type:'text/csv'})),
+    download: `iaq_${new Date().toISOString().slice(0,10)}.csv`
+  });
+  a.click();
+}
+
+// ── DEMO ───────────────────────────────────────────────────────────────────
+function startDemo() {
+  if (demoTimer) { clearInterval(demoTimer); demoTimer=null; setStatus('// demo detenido'); return; }
+  let tick = 0;
+  setStatus('// modo demo activo — datos simulados');
+  demoTimer = setInterval(() => {
+    tick++;
+    const pm  = Math.round(4 + 28*Math.abs(Math.sin(tick/8)) + Math.random()*8);
+    const co2 = Math.round(550 + 600*Math.abs(Math.sin(tick/10)) + Math.random()*80);
+    const t   = Math.round(19 + 10*Math.abs(Math.sin(tick/12)));
+    const h   = Math.round(40 + 25*Math.abs(Math.sin(tick/7)));
+    processLine(`PM2.5:${pm},CO2:${co2},T:${t},H:${h}`);
+  }, 2500);
+}
+
+// ── INIT ────────────────────────────────────────────────────────────────────
+window.addEventListener('load', () => {
+  initMainChart();
+  if (Notification.permission === 'granted') {
+    notifGranted = true;
+    document.getElementById('notifBtn').textContent = '🔔 Activas';
+    document.getElementById('notifBtn').style.color = 'var(--green)';
+  }
+});
+</script>
+</body>
+</html>
